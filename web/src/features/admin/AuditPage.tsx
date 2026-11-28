@@ -40,6 +40,7 @@ export const ACTIONS = [
   'product.import_updated',
   'company.created',
   'company.updated',
+  'user.admin_created',
   'user.invited',
   'user.invitation_resent',
   'user.invitation_revoked',

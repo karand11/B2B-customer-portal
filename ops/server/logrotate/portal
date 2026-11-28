@@ -1,0 +1,13 @@
+# /etc/logrotate.d/portal (Phase 8). The application's own logs (storage/logs/laravel-*.log) rotate daily by themselves (LOG_DAILY_DAYS).
+/var/log/portal/*.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    create 0660 www-data www-data
+    # Required: the directory is group-writable, and logrotate (root) refuses it otherwise. NOT `su root`: it would let www-data plant symlinks.
+    su www-data www-data
+}

@@ -1,0 +1,130 @@
+name: Deploy
+
+# Phase 8. Builds one release tarball from a commit that passed CI, uploads it to the VPS over SSH, runs ops/deploy/deploy.sh
+# (migrations, roles.sql, caches, atomic switch), then ops/deploy/smoke.sh against the public URL. A failing smoke test rolls
+# the code back automatically (ops/deploy/rollback.sh).
+#
+# Nothing happens until the repository variable DEPLOY_ENABLED is "true". Set-up (docs/DEPLOY.md, "CI deploy"):
+#   Environments `staging` and `production` (add "required reviewers" to production), each with
+#     secrets  DEPLOY_SSH_KEY (private key of the deploy user), DEPLOY_KNOWN_HOSTS (the server's pinned host key line(s)),
+#              SMOKE_EMAIL / SMOKE_PASSWORD (optional: a CUSTOMER smoke account)
+#     variables DEPLOY_HOST, DEPLOY_USER, DEPLOY_PORT (optional, default 22), SMOKE_URL (https://portal.example.com)
+#   Staging deploys automatically after CI is green on main; production only by a manual run with a reviewer's approval.
+
+permissions:
+  contents: read
+  actions: read # lets the job look up the CI run of the commit it deploys (private repositories need it)
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [staging, production]
+        default: staging
+      ref:
+        description: Commit SHA to deploy (it must have a green CI run)
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Only a green CI run of a PUSH to THIS repository's main may deploy automatically (a fork PR from a branch called `main` also triggers
+    # workflow_run with conclusion success: head_repository and event close that door).
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: ${{ github.event.inputs.environment || 'staging' }}
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      SMOKE_URL: ${{ vars.SMOKE_URL }}
+      TARGET_SHA: ${{ github.event.inputs.ref || github.event.workflow_run.head_sha }}
+    steps:
+      - name: Check the settings
+        run: |
+          for v in DEPLOY_HOST DEPLOY_USER SMOKE_URL TARGET_SHA; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set"; exit 1; }
+          done
+          printf '%s' "$TARGET_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::ref must be a full 40-character commit SHA"; exit 1; }
+          case "$DEPLOY_PORT" in *[!0-9]*) echo "::error::DEPLOY_PORT must be a number"; exit 1 ;; esac
+          case "$SMOKE_URL" in https://*) ;; *) echo "::error::SMOKE_URL must be https"; exit 1 ;; esac
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          persist-credentials: false
+      - name: The commit must be on main and must have passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          api() { curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/$1"; }
+          # 1. an ancestor of (or equal to) main: no unmerged branch is ever deployed, whoever dispatches the workflow
+          st="$(api "compare/main...$TARGET_SHA" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status",""))')"
+          case "$st" in behind|identical) ;; *) echo "::error::$TARGET_SHA is not on main (compare status: ${st:-unknown})"; exit 1 ;; esac
+          # 2. a successful CI run of a push to main for exactly that commit
+          n="$(api "actions/workflows/ci.yml/runs?head_sha=$TARGET_SHA&event=push&branch=main&status=success&per_page=1" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("total_count",0))')"
+          [ "$n" -ge 1 ] || { echo "::error::no successful CI run of a push to main for $TARGET_SHA"; exit 1; }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the SPA
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Package the release (api without vendor/tests, built SPA, ops)
+        run: bash ops/deploy/package.sh "release-$TARGET_SHA.tar.gz"
+      - name: Prepare SSH (pinned host key, no trust on first use)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          [ -n "$DEPLOY_SSH_KEY" ] && [ -n "$DEPLOY_KNOWN_HOSTS" ] || { echo "::error::DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS must be set on the environment"; exit 1; }
+          umask 077; mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host target
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            Port $DEPLOY_PORT
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          EOF
+      - name: Upload and deploy
+        run: |
+          id="${TARGET_SHA:0:12}"
+          # Private, deploy-user-owned directory (docs/DEPLOY.md section 1): never a predictable file in a shared /tmp.
+          scp "release-$TARGET_SHA.tar.gz" "target:/srv/portal/incoming/release-$id.tar.gz"
+          # The deploy script comes from the release being deployed (same trust as the code itself).
+          # shellcheck disable=SC2029  # $id is meant to expand here, on the runner
+          ssh target "set -e; d=\$(mktemp -d -p /srv/portal/incoming); trap 'rm -rf \$d /srv/portal/incoming/release-$id.tar.gz' EXIT; \
+            tar -xzf /srv/portal/incoming/release-$id.tar.gz -C \$d ops; \
+            MIGRATE_ENV_FILE=/etc/portal/migrate.env ROLES_ENV_FILE=/etc/portal/roles.env BACKUP_ENV_FILE=/etc/portal/backup.env \
+            bash \$d/ops/deploy/deploy.sh /srv/portal/incoming/release-$id.tar.gz $id"
+      - name: Smoke test (rolls back on failure)
+        env:
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: |
+          if ! bash ops/deploy/smoke.sh "$SMOKE_URL"; then
+            echo "::error::smoke test failed: rolling back the code"
+            ssh target "bash /srv/portal/current/ops/deploy/rollback.sh"
+            exit 1
+          fi

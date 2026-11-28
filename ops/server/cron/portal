@@ -1,0 +1,8 @@
+# /etc/cron.d/portal (Phase 8). Fields: minute hour day month weekday USER command
+# Scheduler: runs quotes:expire, invoices:mark-overdue, imports:prune, queue monitor, heartbeat (api/routes/console.php).
+* * * * * www-data sh -c 'umask 002; exec /usr/bin/php /srv/portal/current/api/artisan schedule:run >/dev/null 2>>/var/log/portal/scheduler.log'
+# Nightly backup (database, then files; encrypted; old ones pruned). Reads its settings from /etc/portal/backup.env.
+30 2 * * * portal-deploy sh -c 'umask 077; exec /srv/portal/current/ops/backup/nightly.sh >>/var/log/portal/backup.log 2>&1'
+# Health every 5 minutes into health.log (database, migrations, cache, storage, failed jobs, queue age, scheduler heartbeat).
+# Only FAILURES are written to that log: point your alerting at it (docs/DEPLOY.md section 8). `--strict` also fails on a stale heartbeat.
+*/5 * * * * www-data sh -c 'umask 002; out=$(/usr/bin/php /srv/portal/current/api/artisan portal:health --strict 2>&1) || printf "%s UNHEALTHY\n%s\n" "$(date -u +%FT%TZ)" "$out" >>/var/log/portal/health.log'

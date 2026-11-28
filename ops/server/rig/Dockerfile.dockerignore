@@ -1,0 +1,7 @@
+**/node_modules
+**/vendor
+.git
+e2e
+api/storage/logs
+api/storage/framework
+api/.env

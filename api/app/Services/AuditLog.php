@@ -22,6 +22,7 @@ class AuditLog
         'company.created', 'company.updated',
         'user.invited', 'user.invitation_resent', 'user.invitation_revoked', 'user.invitation_accepted', 'user.updated',
         'user.assignment_changed', 'user.deactivated', 'user.reactivated', 'user.password_reset_requested',
+        'user.admin_created',
     ];
 
     /**

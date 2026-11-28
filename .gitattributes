@@ -1,0 +1,8 @@
+# Scripts and server config run on Linux (and inside Docker): never check them out with CRLF line endings.
+*.sh text eol=lf
+ops/server/** text eol=lf
+ops/deploy/** text eol=lf
+ops/backup/** text eol=lf
+ops/db/*.sql text eol=lf
+ops/audit/*.mjs text eol=lf
+.github/workflows/*.yml text eol=lf

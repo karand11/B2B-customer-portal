@@ -194,6 +194,34 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
+  # Phase 8: the server files an operator installs must at least parse (the full rehearsal is `ops/server/rig/drill.sh`, local).
+  ops-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Shell scripts parse (bash -n)
+        run: |
+          find ops -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          bash -n ops/server/rig/drill.sh
+      - name: nginx -t (Nginx 1.24 = Ubuntu 24.04)
+        run: |
+          d="$(mktemp -d)"; mkdir -p "$d/le"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=portal.example.com" -keyout "$d/le/privkey.pem" -out "$d/le/fullchain.pem" 2>/dev/null
+          printf 'events {}\nhttp {\n  include /etc/nginx/mime.types;\n  include /etc/nginx/sites-enabled/*.conf;\n}\n' > "$d/nginx.conf"
+          docker run --rm \
+            -v "$d/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/ops/server/nginx/portal.conf:/etc/nginx/sites-enabled/portal.conf:ro" \
+            -v "$PWD/docs/ops/nginx-spa-headers.conf:/etc/nginx/snippets/spa-headers.conf:ro" \
+            -v "$d/le:/etc/letsencrypt/live/portal.example.com:ro" \
+            nginx@sha256:f6daac2445b0ce70e64d77442ccf62839f3f1b4c24bf6746a857eff014e798c8 nginx -t
+      - name: php-fpm -tt (pool and ini)
+        run: |
+          docker run --rm -v "$PWD/ops/server/php:/cfg:ro" php:8.3-fpm@sha256:f4156d29d5d5926242b563ae311a493b2718154d3030335564a3078638a9793c sh -c \
+            'rm -f /usr/local/etc/php-fpm.d/*.conf && cp /cfg/fpm-pool.conf /usr/local/etc/php-fpm.d/portal.conf && cp /cfg/portal.ini /usr/local/etc/php/conf.d/90-portal.ini && mkdir -p /run/php /var/log/portal && php-fpm -tt 2>&1 | tail -5 && php -r "exit(ini_get(\"upload_max_filesize\")===\"11M\" && ini_get(\"post_max_size\")===\"12M\" ? 0 : 1);"'
+
   ops-drill:
     runs-on: ubuntu-latest
     timeout-minutes: 10
