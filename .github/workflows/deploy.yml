@@ -62,7 +62,7 @@ jobs:
           printf '%s' "$TARGET_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::ref must be a full 40-character commit SHA"; exit 1; }
           case "$DEPLOY_PORT" in *[!0-9]*) echo "::error::DEPLOY_PORT must be a number"; exit 1 ;; esac
           case "$SMOKE_URL" in https://*) ;; *) echo "::error::SMOKE_URL must be https"; exit 1 ;; esac
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TARGET_SHA }}
           persist-credentials: false
