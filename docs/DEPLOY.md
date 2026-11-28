@@ -72,6 +72,9 @@ proxy hop to trust), `TRUSTED_HOSTS=portal.example.com`, `SESSION_SECURE_COOKIE=
 `INVOICING_*` and `MAIL_*`. Generate the key once: `php artisan key:generate --show` (keep a sealed copy elsewhere: losing it ends every session
 and breaks queued encrypted jobs). Then, on the server, `php artisan portal:check-config` must exit 0 (it also runs inside every deploy).
 
+`migrate:fresh`, `migrate:refresh`, `migrate:reset`, `migrate:rollback` and `db:wipe` refuse to run when `APP_ENV` is anything but `local`, `testing` or `loadtest`
+(so also on staging); the deploy's forward `php artisan migrate --force` is not affected. To undo a migration, restore the pre-deploy backup (section 4).
+
 Never run the demo seeders: `DatabaseSeeder` only runs `RolesSeeder` and `CategorySeeder` outside `local`/`testing`.
 
 ## 4. Deploy, rollback

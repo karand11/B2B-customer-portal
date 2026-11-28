@@ -8,6 +8,7 @@ use App\Policies\AuditLogPolicy;
 use App\Policies\QuotePolicy;
 use App\Support\ClientIp;
 use App\Support\FailOpenPwnedVerifier;
+use App\Support\ProductionGuard;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Validation\UncompromisedVerifier;
@@ -37,6 +38,10 @@ class AppServiceProvider extends ServiceProvider
     {
         // Any N+1 throws in tests and dev instead of silently degrading.
         Model::preventLazyLoading(! $this->app->isProduction());
+
+        // migrate:fresh/refresh/reset/rollback and db:wipe drop or undo every table: refuse them wherever the production guard applies
+        // (everything except local, testing and loadtest: staging and a typo such as `prod` included). The forward `migrate` of a deploy is unaffected.
+        DB::prohibitDestructiveCommands(ProductionGuard::applies());
 
         // Reset links point at the SPA, never at the API host.
         ResetPassword::createUrlUsing(fn ($user, string $token) => config('app.web_url')
