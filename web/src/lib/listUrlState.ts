@@ -125,9 +125,11 @@ export function useListUrlState<V extends { page: number; sort: string }>(
   );
   // Debounced callers must patch the latest URL state, not a stale render.
   const latest = useRef(values);
+  // Only when the URL really changed: an unrelated render between set() and the router applying the new URL would otherwise
+  // put the OLD values back and the next patch would drop the first change (useListUrlState.test.tsx).
   useEffect(() => {
     latest.current = values;
-  });
+  }, [values]);
 
   const set = useCallback(
     (patch: Partial<V>, replace = false) => {
