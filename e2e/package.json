@@ -8,7 +8,8 @@
     "test:headed": "playwright test --headed",
     "report": "playwright show-report",
     "axe": "playwright test a11y/axe.spec.ts a11y/manual-checks.spec.ts",
-    "lighthouse": "node a11y/lighthouse.mjs"
+    "lighthouse": "node a11y/lighthouse.mjs",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

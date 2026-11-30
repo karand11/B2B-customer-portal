@@ -1,8 +1,53 @@
 # B2B Customer Portal
 
-Portal where industrial customers browse a bearings/parts catalog, request quotes, track orders and download invoices, and staff manage everything. See `docs/PLAN.md` for the phased build plan and `CLAUDE.md` for project rules.
+[![CI](https://github.com/karand11/B2B-customer-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/karand11/B2B-customer-portal/actions/workflows/ci.yml)
+[![Dependency audit](https://github.com/karand11/B2B-customer-portal/actions/workflows/audit.yml/badge.svg)](https://github.com/karand11/B2B-customer-portal/actions/workflows/audit.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-Layout: `api/` (Laravel 12, PHP 8.3) · `web/` (React + TypeScript + Vite) · `docs/` · `docker-compose.yml` (PostgreSQL 16, Mailpit).
+A customer portal for an industrial-parts and bearings business. **Customers** browse the catalog, place orders, request quotes with attachments, and download invoices as PDF. **Staff and admins** run the back office: orders, quotes, invoices, products (with CSV import), companies, users, and an audit log. Each customer company only ever sees its own data.
+
+Built phase by phase (`docs/PLAN.md`): Laravel 12 REST API, React + TypeScript front end, PostgreSQL, tested end to end. **Status:** phases 0 to 7 are complete. Phase 8 (deployment) is prepared and rehearsed on a throwaway server container (`docs/DEPLOY.md`), but the project is not hosted, so there is no live URL: run it locally in about five minutes (below).
+
+## Screenshots
+Demo data only (fake companies and people).
+
+| | |
+| --- | --- |
+| ![Login](docs/screenshots/01-login.png) **Sign in** | ![Catalog](docs/screenshots/02-catalog.png) **Catalog:** search, filters in the URL, stock and price |
+| ![Order](docs/screenshots/03-order-detail.png) **Order:** prices as ordered, status history, re-order | ![Quote](docs/screenshots/04-quote-detail.png) **Quote request:** catalog and custom items, attachments |
+| ![Invoice](docs/screenshots/05-invoice-detail.png) **Invoice:** gap-free number, PDF download | ![Dashboard](docs/screenshots/06-admin-dashboard.png) **Back office dashboard** |
+| ![Audit log](docs/screenshots/07-audit-log.png) **Audit log:** who changed what (admins only) | |
+
+## What makes it more than a CRUD app
+- **Tenant isolation:** every query is scoped by company and every endpoint is authorized server-side. Foreign records answer an exact 404. A test walks every company-scoped route with a second company's data (`CrossCompanyMatrixTest`), and a route audit fails the build if a route has no auth.
+- **Money done right:** integer cents, totals computed only on the server, orders/quotes/invoices snapshot the part number, name and price at creation, and checkout refuses a stale price with a clear message.
+- **Invoices:** gap-free numbering allocated under a lock, immutable once issued (database triggers, not only application code), voiding keeps the number, PDFs generated on the server.
+- **Audit log:** append-only (enforced by a database trigger and by revoking privileges), written in the same transaction as the change, secrets never stored.
+- **Uploads:** content-sniffed allowlist, size caps, stored outside the web root, served only through a permission-checked endpoint with safe headers.
+- **Security hardening:** CSRF with SPA cookie auth, rate limits on every sensitive endpoint, Content-Security-Policy and other headers, breached-password check, session invalidation on role change, a production config guard (`php artisan portal:check-config`), dependency audits in CI, least-privilege database roles, and a security review of each phase (`docs/SECURITY.md`).
+- **Quality:** about 3,000 backend tests (Pest) and 750 front-end tests (Vitest), plus Playwright end-to-end journeys for customer and staff, axe accessibility checks (zero violations on 45 pages), Lighthouse accessibility 1.00, and a load check (catalog search p95 168 ms at 50 concurrent users). CI runs six jobs on every push plus a weekly dependency-audit workflow.
+- **Operations:** backup and restore scripts with a restore drill that proves the data comes back identical, encrypted nightly backups, deploy/rollback/smoke-test scripts, and a staging rehearsal rig that deploys, breaks a release on purpose, and rolls back (`ops/`, `docs/DEPLOY.md`).
+
+## Tech stack
+**API:** PHP 8.3, Laravel 12, Sanctum (cookie auth), spatie/laravel-permission, dompdf, PostgreSQL 16 (pg_trgm search), database queue. **Web:** React, TypeScript (strict), Vite, React Router, TanStack Query, React Hook Form + Zod, Tailwind. **Testing:** Pest, Vitest, Playwright, axe-core, Lighthouse. **Ops:** Docker Compose, GitHub Actions, Nginx/PHP-FPM/Supervisor configs.
+
+## How it was built
+Planned in phases with a test gate per phase (`docs/PLAN.md`), written test-first, with a design doc per phase (`docs/phase-*-design.md`). Work was split across role-specific AI agents (architect, backend, frontend, QA, security reviewer; see `CLAUDE.md` and `.claude/agents/`), and every phase ended with a read-only security review whose high and medium findings were fixed before moving on.
+
+## Run it locally (about 5 minutes)
+Needs Git, PHP 8.3, Composer, Node 22.22+ or 24, and Docker (details below).
+```bash
+docker compose up -d                                   # PostgreSQL (port 5433) + Mailpit
+cd api && composer install && cp .env.example .env && php artisan key:generate
+php artisan migrate:fresh --seed && php artisan serve  # API on :8000 (keep it running)
+cd web && npm ci && npm run dev                        # second terminal: http://localhost:5173
+```
+Sign in as `alice@northwind.test` (customer), `staff@portal.test` or `admin@portal.test`, password `Demo-Passw0rd!` (demo accounts, local only). Run `php artisan queue:listen` in a third terminal to send emails (read them in Mailpit at http://localhost:8025). Run the tests with the commands in "Checks" at the bottom.
+
+---
+
+## Developer guide
+Layout: `api/` (Laravel 12, PHP 8.3) · `web/` (React + TypeScript + Vite) · `e2e/` (Playwright, accessibility and load scripts) · `ops/` (backup, restore, DB roles, deploy, audit and load-test tooling) · `docs/`. See `docs/PLAN.md` for the phased build plan and `CLAUDE.md` for project rules. Re-take the screenshots with `cd e2e && npm run screenshots`.
 
 ## Prerequisites
 Git, PHP 8.3 (extensions: openssl, mbstring, curl, fileinfo, zip, pdo_pgsql, dom, xml), Composer 2, Node 22.22+ or 24+ (CI uses 24), Docker.
