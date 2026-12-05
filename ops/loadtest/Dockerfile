@@ -1,6 +1,6 @@
 # Load-test image: php-fpm 8.3 with opcache, production-like (no dev dependencies, cached config).
 # Build context is the repository root (see compose.yml); Dockerfile.dockerignore keeps web/, e2e/, docs/, .env and vendor out. Pinned by digest; Dependabot's docker ecosystem keeps it current.
-FROM php:8.3-fpm@sha256:f4156d29d5d5926242b563ae311a493b2718154d3030335564a3078638a9793c
+FROM php:8.6-fpm@sha256:df9ead21fc3a43c80587a5461db3b859b0f6e3effe5da33a22fc762d5d8a4364
 
 RUN apt-get update  && apt-get install -y --no-install-recommends libpq-dev libzip-dev unzip git curl  && docker-php-ext-install pdo_pgsql opcache zip  && rm -rf /var/lib/apt/lists/*  && curl -sS https://getcomposer.org/installer | php -- --quiet --install-dir=/usr/local/bin --filename=composer
 
